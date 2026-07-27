@@ -1,11 +1,9 @@
 #!/bin/sh
 set -eu
 
-apk add --no-cache openssl >/dev/null
-
-security_dir=/config
-master_key=$security_dir/master.key
-join_key=$security_dir/join.key
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+master_key="$script_dir/master.key"
+join_key="$script_dir/join.key"
 
 master_exists=0
 join_exists=0
@@ -20,7 +18,6 @@ fi
 if [ "$master_exists" -eq 0 ] && [ "$join_exists" -eq 0 ]; then
   openssl rand -hex 16 > "$master_key"
   openssl rand -hex 32 > "$join_key"
-  chmod 600 "$master_key" "$join_key"
   exit 0
 fi
 

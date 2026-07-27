@@ -1,6 +1,6 @@
 # docker-compose-artifactory
 
-This stack now manages Artifactory security keys in a cross-platform way by running a minimal helper container that creates missing keys in the repository config directory.
+This stack manages Artifactory security keys through a repository-root script (`./keygen.sh`) that creates missing keys in the same directory as the config files.
 
 ## Key behavior
 
@@ -15,10 +15,11 @@ This stack now manages Artifactory security keys in a cross-platform way by runn
 ## Normal usage (recommended)
 
 ```bash
+./keygen.sh
 docker compose up -d
 ```
 
-This runs `keygen` first (via `./keygen.sh`) with paired-key rules:
+Run `./keygen.sh` before `docker compose up -d` with paired-key rules:
 
 - both keys exist: keep unchanged
 - both keys missing: create both
