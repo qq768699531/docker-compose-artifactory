@@ -1,15 +1,7 @@
 services:
   keygen:
     image: alpine:3.20
-    command: >
-      /bin/sh -c "set -eu;
-      apk add --no-cache openssl >/dev/null;
-      mkdir -p /var/opt/jfrog/artifactory/etc/security;
-      [ -s /var/opt/jfrog/artifactory/etc/security/master.key ] || openssl rand -hex 16 > /var/opt/jfrog/artifactory/etc/security/master.key;
-      [ -s /var/opt/jfrog/artifactory/etc/security/join.key ] || openssl rand -hex 32 > /var/opt/jfrog/artifactory/etc/security/join.key;
-      chmod 600 /var/opt/jfrog/artifactory/etc/security/master.key /var/opt/jfrog/artifactory/etc/security/join.key"
-    volumes:
-      - artifactory-data:/var/opt/jfrog/artifactory
+    command: /bin/sh keygen.sh
     networks:
       - artifactory-network
     restart: "no"
@@ -20,6 +12,8 @@ services:
       - /mnt/fs/oral:/mnt/fs/oral
       - artifactory-data:/var/opt/jfrog/artifactory
       - ./system.yaml:/var/opt/jfrog/artifactory/etc/system.yaml
+      - ./master.key:/var/opt/jfrog/artifactory/etc/security/master.key
+      - ./join.key:/var/opt/jfrog/artifactory/etc/security/join.key
       - ./db.properties:/var/opt/jfrog/artifactory/etc/db.properties
     ports:
       - "8082:8082"
