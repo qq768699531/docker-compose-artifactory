@@ -1,66 +1,121 @@
 # docker-compose-artifactory
 
-This stack manages Artifactory security keys through a repository-root script (`./keygen.sh`) that creates missing keys in the same directory as the config files.
+用于运行 JFrog Artifactory（CPP CE）+ PostgreSQL 的 Docker Compose 部署栈。
 
-## Key behavior
+## 架构概览
 
-- `master.key` is generated as 16-byte hex (`openssl rand -hex 16`).
-- `join.key` is generated as 32-byte hex (`openssl rand -hex 32`).
-- Artifactory internal container data is stored in the named volume `artifactory-data`.
-- Keys are stored as host files `./master.key` and `./join.key` (same directory as `system.yaml` and `db.properties`).
-- PostgreSQL data is stored in the named volume `artifactory-postgres-data`.
-- Key lifecycle is paired: both keys must exist together, or be created together.
-- `/mnt/fs/oral` remains a host bind mount for external recovery data.
+- 服务：
+  - `artifactory`（`releases-docker.jfrog.io/jfrog/artifactory-cpp-ce:latest`）
+  - `postgres`（`postgres:15.6`）
+- 网络：
+  - `artifactory-network`（bridge）
+- 数据持久化：
+  - Artifactory 数据卷：`artifactory-data`
+  - PostgreSQL 数据卷：`artifactory-postgres-data`
+  - 文件存储/恢复数据主机挂载：`/mnt/fs/oral:/mnt/fs/oral`
+- 挂载到 Artifactory 容器的运行配置：
+  - `system.yaml`
+  - `db.properties`
+  - `master.key`
+  - `join.key`
 
-## Normal usage (recommended)
+## 前置条件
+
+- 已安装 Docker Engine（含 Compose 插件，支持 `docker compose`）
+- 已安装 `openssl`（`./keygen.sh` 依赖）
+- 在仓库根目录执行命令
+
+## 快速开始（推荐）
 
 ```bash
 ./keygen.sh
 docker compose up -d
 ```
 
-Run `./keygen.sh` before `docker compose up -d` with paired-key rules:
+Artifactory 访问地址：
 
-- both keys exist: keep unchanged
-- both keys missing: create both
-- only one key exists: fail fast and stop startup
+- `http://localhost:8081`
+- `http://localhost:8082`
 
-For daily stop/start, prefer:
+## 配置约束
+
+`system.yaml` 与 `db.properties` 中 PostgreSQL 相关配置必须保持同步：
+
+- 数据库类型
+- JDBC URL
+- 用户名/密码
+- 驱动类
+
+JDBC URL 必须使用 Docker 服务发现主机名 `postgres`（`jdbc:postgresql://postgres:5432/artifactory`）。
+
+如果移动以下文件，需要同步更新 `docker-compose.yml` 的 volume 映射：
+
+- `system.yaml`
+- `db.properties`
+- `master.key`
+- `join.key`
+
+## 日常运维命令
+
+校验 Compose 配置：
+
+```bash
+docker compose config
+```
+
+启动整套服务：
+
+```bash
+docker compose up -d
+```
+
+仅启动 PostgreSQL（用于定向检查）：
+
+```bash
+docker compose up -d postgres
+```
+
+查看 PostgreSQL 日志：
+
+```bash
+docker compose logs --tail=200 postgres
+```
+
+不重建容器的停止/启动：
 
 ```bash
 docker compose stop
 docker compose start
 ```
 
-or:
+## 密钥生命周期规则
 
-```bash
-docker compose up -d
-```
+`./keygen.sh` 对 `master.key` 与 `join.key` 实施“成对生命周期”约束：
 
-## Compose validation
+- 两个 key 都存在：保持不变（并执行 `chmod 600`）
+- 两个 key 都不存在：同时创建
+  - `master.key`：16 字节十六进制（`openssl rand -hex 16`）
+  - `join.key`：32 字节十六进制（`openssl rand -hex 32`）
+- 仅存在一个 key：立即失败，避免 key 与数据状态不一致
 
-```bash
-docker compose config
-```
+## 持久化与重置行为
 
-## Volume persistence rules
+- `docker compose down`：删除容器/网络，但保留命名卷。
+- `docker compose down -v`：删除命名卷（清空 Artifactory/PostgreSQL 持久化数据）。
+- key 文件位于仓库根目录主机文件系统，`down` 或 `down -v` 均不会删除。
 
-- `docker compose down` removes containers/networks but keeps named volumes, so Artifactory and PostgreSQL volume data are reused on next `up`.
-- `docker compose down -v` deletes named volumes and clears persisted Artifactory/PostgreSQL volume data.
-- Key files are host files in the repo directory and are not removed by `down` or `down -v`.
+## 单 key 不一致状态恢复
 
-## Single-key inconsistent state recovery
+当 `master.key` / `join.key` 仅存在其一时，启动会被有意阻止。
 
-If only one of `master.key` / `join.key` exists in the config directory, startup will fail intentionally.
+恢复方式：
 
-Recover by choosing one of these:
-
-1. Restore the missing key so the original pair is complete.
-2. If old data is not needed, remove volume data and both key files, then reinitialize:
+1. 恢复缺失 key，使原有 key 对完整。
+2. 若不需要旧数据，重置卷与 key 后重新初始化：
 
 ```bash
 docker compose down -v
 rm -f master.key join.key
+./keygen.sh
 docker compose up -d
 ```
